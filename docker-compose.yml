@@ -1,0 +1,38 @@
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    container_name: cs-clickhouse
+    ports: ["8123:8123", "9000:9000"]
+    environment:
+      CLICKHOUSE_DB: cognistream
+      CLICKHOUSE_USER: cs
+      CLICKHOUSE_PASSWORD: cs_pass
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    volumes: [ch_data:/var/lib/clickhouse]
+
+  mock-api:
+    image: python:3.11-slim
+    container_name: cs-mock-api
+    working_dir: /app
+    command: sh -c "pip install fastapi uvicorn && uvicorn main:app --host 0.0.0.0 --port 8001"
+    ports: ["8001:8001"]
+    volumes: ["./mock_api:/app", "./data:/data"]
+
+  airflow:
+    image: apache/airflow:2.10.4
+    container_name: cs-airflow
+    command: standalone
+    ports: ["8080:8080"]
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      PYTHONPATH: /opt/airflow
+      _PIP_ADDITIONAL_REQUIREMENTS: "polars clickhouse-connect pyarrow"
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./airflow/logs:/opt/airflow/logs
+      - ./data:/opt/airflow/data
+      - ./pipeline:/opt/airflow/pipeline
+    depends_on: [clickhouse, mock-api]
+
+volumes:
+  ch_data:
