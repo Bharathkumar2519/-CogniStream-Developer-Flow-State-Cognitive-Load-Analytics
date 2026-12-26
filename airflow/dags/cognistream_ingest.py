@@ -1,4 +1,4 @@
-import pendulum
+﻿import pendulum
 from airflow.decorators import dag, task
 
 START_DATE = pendulum.datetime(2026, 12, 7, tz="UTC")  # earliest data/raw folder
@@ -14,6 +14,7 @@ SOURCES = ["github", "slack", "ide", "jira"]
     tags=["cognistream"],
 )
 def ingest():
+    loads = []
     for src in SOURCES:
 
         @task(task_id=f"extract_{src}")
@@ -27,7 +28,16 @@ def ingest():
             from pipeline.load import load
             return load(source, ds, transform(source, ds))
 
-        load_task(extract_task())
+        loads.append(load_task(extract_task()))
+
+    @task(task_id="compute_flow")
+    def compute_flow(ds=None):
+        from pipeline.flow_load import run_day
+        run_day(ds)
+
+    flow = compute_flow()
+    for l in loads:
+        l >> flow
 
 
 ingest()
