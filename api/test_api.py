@@ -57,3 +57,9 @@ def test_range_filter_narrows_results():
 def test_bad_range_rejected():
     r = client.get("/flow/daily", params={"start": "2026-12-10", "end": "2026-12-01"})
     assert r.status_code == 422
+
+def test_flow_daily_ok():
+    rows = client.get("/flow/daily", params={"start": "2026-12-09", "end": "2026-12-10"}).json()
+    assert len(rows) == 4                      # 2 weekdays x 2 teams
+    assert {r["team"] for r in rows} == {"team_a", "team_b"}
+    assert rows[0]["day"] == "2026-12-09"

@@ -177,8 +177,11 @@ def flow_daily(r: dict = Depends(date_range)):
             round(100 * flow_min / nullIf(coding_min, 0), 1) AS flow_pct,
             round(100 * (toInt64(potential_flow_min) - toInt64(flow_min))
                   / nullIf(potential_flow_min, 0), 1)        AS tax_pct
-        FROM flow_daily
-        WHERE day BETWEEN {s:Date} AND {e:Date}
+        FROM (
+            SELECT day, team, coding_min, flow_min, potential_flow_min
+            FROM flow_daily
+            WHERE day BETWEEN {s:Date} AND {e:Date}
+        )
         ORDER BY day, team
     """, r)
 
