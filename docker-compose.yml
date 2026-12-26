@@ -1,18 +1,5 @@
-services:
-    api:
-    image: python:3.11-slim
-    container_name: cs-api
-    working_dir: /app
-    command: sh -c "pip install fastapi uvicorn clickhouse-connect && uvicorn main:app --host 0.0.0.0 --port 8000 --reload"
-    ports: ["8000:8000"]
-    environment:
-      CH_USER: cs_ro
-      CH_PASSWORD: cs_ro_pass
-      CACHE_TTL: "30"
-      CORS_ORIGINS: "http://localhost:5173,http://127.0.0.1:5173"
-    volumes: ["./api:/app"]
-    depends_on: [clickhouse]
-clickhouse:
+﻿services:
+  clickhouse:
     image: clickhouse/clickhouse-server:24.8
     container_name: cs-clickhouse
     ports: ["8123:8123", "9000:9000"]
@@ -23,7 +10,7 @@ clickhouse:
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
     volumes: [ch_data:/var/lib/clickhouse]
 
-mock-api:
+  mock-api:
     image: python:3.11-slim
     container_name: cs-mock-api
     working_dir: /app
@@ -31,7 +18,7 @@ mock-api:
     ports: ["8001:8001"]
     volumes: ["./mock_api:/app", "./data:/data"]
 
-airflow:
+  airflow:
     image: apache/airflow:2.10.4
     container_name: cs-airflow
     command: standalone
@@ -46,6 +33,20 @@ airflow:
       - ./data:/opt/airflow/data
       - ./pipeline:/opt/airflow/pipeline
     depends_on: [clickhouse, mock-api]
+
+  api:
+    image: python:3.11-slim
+    container_name: cs-api
+    working_dir: /app
+    command: sh -c "pip install fastapi uvicorn clickhouse-connect && uvicorn main:app --host 0.0.0.0 --port 8000 --reload"
+    ports: ["8000:8000"]
+    environment:
+      CH_USER: cs_ro
+      CH_PASSWORD: cs_ro_pass
+      CACHE_TTL: "30"
+      CORS_ORIGINS: "http://localhost:5173,http://127.0.0.1:5173"
+    volumes: ["./api:/app"]
+    depends_on: [clickhouse]
 
 volumes:
   ch_data:

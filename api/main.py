@@ -1,10 +1,10 @@
-import logging
+﻿import logging
 import os
 import time
 from datetime import date as _date
 
 import clickhouse_connect
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 log = logging.getLogger("cognistream.api")
@@ -57,12 +57,27 @@ def q(sql: str, params: dict | None = None, cache: bool = True):
     return rows
 
 
+# ---------- input validation ----------
+DATE_RE = r"^\d{4}-\d{2}-\d{2}$"
+
+
 def valid_date(s: str) -> str:
     try:
         _date.fromisoformat(s)
     except ValueError:
         raise HTTPException(status_code=422, detail="date must be a real date in YYYY-MM-DD format")
     return s
+
+
+def date_range(
+    start: str = Query("1970-01-01", pattern=DATE_RE),
+    end: str = Query("2100-01-01", pattern=DATE_RE),
+) -> dict:
+    valid_date(start)
+    valid_date(end)
+    if start > end:
+        raise HTTPException(status_code=422, detail="start must be on or before end")
+    return {"s": start, "e": end}
 
 
 # ---------- health ----------
@@ -79,43 +94,52 @@ def health_db():
 
 # ---------- Week 2: base metrics ----------
 @app.get("/metrics/summary")
-def summary():
+def summary(r: dict = Depends(date_range)):
     overall = q("""
         SELECT
-            (SELECT countIf(type = 'commit') FROM github_events)       AS total_commits,
-            (SELECT round(count() * 5 / 60, 1) FROM ide_events)        AS ide_hours,
-            (SELECT countIf(source = 'ci_bot') FROM slack_events)      AS ci_interruptions,
-            (SELECT countIf(type = 'ticket_closed') FROM jira_events)  AS tickets_closed
-    """)[0]
+            (SELECT countIf(type = 'commit') FROM github_events
+              WHERE toDate(ts) BETWEEN {s:Date} AND {e:Date})       AS total_commits,
+            (SELECT round(count() * 5 / 60, 1) FROM ide_events
+              WHERE toDate(ts) BETWEEN {s:Date} AND {e:Date})       AS ide_hours,
+            (SELECT countIf(source = 'ci_bot') FROM slack_events
+              WHERE toDate(ts) BETWEEN {s:Date} AND {e:Date})       AS ci_interruptions,
+            (SELECT countIf(type = 'ticket_closed') FROM jira_events
+              WHERE toDate(ts) BETWEEN {s:Date} AND {e:Date})       AS tickets_closed
+    """, r)[0]
     by_team = q("""
         SELECT team, commits, ide_hours, ci_alerts, human_msgs, tickets
         FROM (SELECT team, countIf(type = 'commit') AS commits
-              FROM github_events GROUP BY team) g
+              FROM github_events
+              WHERE toDate(ts) BETWEEN {s:Date} AND {e:Date} GROUP BY team) g
         JOIN (SELECT team, round(count() * 5 / 60, 1) AS ide_hours
-              FROM ide_events GROUP BY team) i USING (team)
+              FROM ide_events
+              WHERE toDate(ts) BETWEEN {s:Date} AND {e:Date} GROUP BY team) i USING (team)
         JOIN (SELECT team, countIf(source = 'ci_bot') AS ci_alerts,
                      countIf(source = 'human') AS human_msgs
-              FROM slack_events GROUP BY team) s USING (team)
+              FROM slack_events
+              WHERE toDate(ts) BETWEEN {s:Date} AND {e:Date} GROUP BY team) s USING (team)
         JOIN (SELECT team, countIf(type = 'ticket_closed') AS tickets
-              FROM jira_events GROUP BY team) j USING (team)
+              FROM jira_events
+              WHERE toDate(ts) BETWEEN {s:Date} AND {e:Date} GROUP BY team) j USING (team)
         ORDER BY team
-    """)
+    """, r)
     return {"overall": overall, "by_team": by_team}
 
 
 @app.get("/metrics/daily-ci")
-def daily_ci():
+def daily_ci(r: dict = Depends(date_range)):
     return q("""
         SELECT toString(toDate(ts)) AS day, team, countIf(source = 'ci_bot') AS ci_alerts
         FROM slack_events
+        WHERE toDate(ts) BETWEEN {s:Date} AND {e:Date}
         GROUP BY day, team
         ORDER BY day, team
-    """)
+    """, r)
 
 
 # ---------- Week 3: flow state / context-switching tax ----------
 @app.get("/flow/tax-by-team")
-def tax_by_team():
+def tax_by_team(r: dict = Depends(date_range)):
     return q("""
         SELECT
             team,
@@ -137,14 +161,15 @@ def tax_by_team():
                 sum(ci_breaks)          AS cib,
                 sum(human_breaks)       AS hb
             FROM flow_daily
+            WHERE day BETWEEN {s:Date} AND {e:Date}
             GROUP BY team
         )
         ORDER BY team
-    """)
+    """, r)
 
 
 @app.get("/flow/daily")
-def flow_daily():
+def flow_daily(r: dict = Depends(date_range)):
     return q("""
         SELECT
             toString(day) AS day,
@@ -153,19 +178,21 @@ def flow_daily():
             round(100 * (toInt64(potential_flow_min) - toInt64(flow_min))
                   / nullIf(potential_flow_min, 0), 1)        AS tax_pct
         FROM flow_daily
+        WHERE day BETWEEN {s:Date} AND {e:Date}
         ORDER BY day, team
-    """)
+    """, r)
 
 
 @app.get("/flow/triggers")
-def flow_triggers():
+def flow_triggers(r: dict = Depends(date_range)):
     return q("""
         SELECT team, ended_by AS cause, count() AS n
         FROM flow_blocks
         WHERE ended_by IN ('ci_bot', 'human')
+          AND day BETWEEN {s:Date} AND {e:Date}
         GROUP BY team, ended_by
         ORDER BY team, cause
-    """)
+    """, r)
 
 
 @app.get("/flow/options")
@@ -178,7 +205,7 @@ def flow_options():
 
 @app.get("/flow/timeline")
 def flow_timeline(
-    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    date: str = Query(..., pattern=DATE_RE),
     developer: str = Query(..., pattern=r"^[a-z0-9_-]{1,32}$"),
 ):
     valid_date(date)

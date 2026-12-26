@@ -44,3 +44,16 @@ def test_timeline_ok():
     r = client.get("/flow/timeline", params={"date": "2026-12-09", "developer": "alice"})
     assert r.status_code == 200
     assert len(r.json()) == 21   # matches the 21 blocks we verified in step 3.2
+
+
+def test_range_filter_narrows_results():
+    full = {r["team"]: r for r in client.get("/flow/tax-by-team").json()}
+    one = {r["team"]: r for r in client.get(
+        "/flow/tax-by-team", params={"start": "2026-12-09", "end": "2026-12-09"}).json()}
+    assert one["team_a"]["coding_min"] == 2550
+    assert one["team_a"]["coding_min"] < full["team_a"]["coding_min"]
+
+
+def test_bad_range_rejected():
+    r = client.get("/flow/daily", params={"start": "2026-12-10", "end": "2026-12-01"})
+    assert r.status_code == 422
