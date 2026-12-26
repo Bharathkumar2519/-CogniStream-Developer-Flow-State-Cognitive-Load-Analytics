@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Card, Metric, Text, Grid, Title, BarChart, LineChart } from "@tremor/react";
+import Friction from "./Friction";
 
 const API = "http://localhost:8000";
 
@@ -63,6 +64,8 @@ export default function App() {
           <LineChart data={trend} index="day" categories={["team_a", "team_b"]} />
         </Card>
       </Grid>
+
+      <Friction />
     </div>
   );
 }
