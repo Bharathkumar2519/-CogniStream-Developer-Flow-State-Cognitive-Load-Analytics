@@ -6,6 +6,7 @@ from datetime import date as _date
 import clickhouse_connect
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from perf import install
 
 log = logging.getLogger("cognistream.api")
 
@@ -26,6 +27,7 @@ ORIGINS = [
 ]
 
 app = FastAPI(title="CogniStream API")
+install(app)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ORIGINS,

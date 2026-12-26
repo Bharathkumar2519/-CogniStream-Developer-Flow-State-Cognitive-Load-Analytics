@@ -63,3 +63,28 @@ def test_flow_daily_ok():
     assert len(rows) == 4                      # 2 weekdays x 2 teams
     assert {r["team"] for r in rows} == {"team_a", "team_b"}
     assert rows[0]["day"] == "2026-12-09"
+
+def test_flow_daily_ok():
+    rows = client.get("/flow/daily", params={"start": "2026-12-09", "end": "2026-12-10"}).json()
+    assert len(rows) == 4                      # 2 weekdays x 2 teams
+    assert {r["team"] for r in rows} == {"team_a", "team_b"}
+    assert rows[0]["day"] == "2026-12-09"
+
+
+def test_timing_header_present():
+    r = client.get("/health")
+    assert "x-process-time-ms" in r.headers
+
+
+def test_flow_daily_ok():
+    rows = client.get("/flow/daily", params={"start": "2026-12-09", "end": "2026-12-10"}).json()
+    assert len(rows) == 4                      # 2 weekdays x 2 teams
+    assert {r["team"] for r in rows} == {"team_a", "team_b"}
+    assert rows[0]["day"] == "2026-12-09"
+
+
+def test_flow_daily_ok():
+    rows = client.get("/flow/daily", params={"start": "2026-12-09", "end": "2026-12-10"}).json()
+    assert len(rows) == 4                      # 2 weekdays x 2 teams
+    assert {r["team"] for r in rows} == {"team_a", "team_b"}
+    assert rows[0]["day"] == "2026-12-09"
