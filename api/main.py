@@ -1,30 +1,83 @@
+import logging
+import os
+import time
+from datetime import date as _date
+
 import clickhouse_connect
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+
+log = logging.getLogger("cognistream.api")
+
+# ---------- config (env vars, with dev defaults) ----------
+CH = dict(
+    host=os.getenv("CH_HOST", "clickhouse"),
+    port=int(os.getenv("CH_PORT", "8123")),
+    username=os.getenv("CH_USER", "cs_ro"),
+    password=os.getenv("CH_PASSWORD", "cs_ro_pass"),
+    database=os.getenv("CH_DATABASE", "cognistream"),
+)
+CACHE_TTL = int(os.getenv("CACHE_TTL", "30"))
+ORIGINS = [
+    o.strip()
+    for o in os.getenv(
+        "CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+    ).split(",")
+]
 
 app = FastAPI(title="CogniStream API")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=ORIGINS,
+    allow_methods=["GET"],
+    allow_headers=["Content-Type"],
 )
 
-
-def q(sql: str, params: dict | None = None):
-    client = clickhouse_connect.get_client(
-        host="clickhouse", port=8123,
-        username="cs", password="cs_pass", database="cognistream",
-    )
-    r = client.query(sql, parameters=params)
-    return [dict(zip(r.column_names, row)) for row in r.result_rows]
+# ---------- query helper: parameterized, cached, safe errors ----------
+_cache: dict = {}
 
 
+def q(sql: str, params: dict | None = None, cache: bool = True):
+    key = (sql, tuple(sorted((params or {}).items())))
+    if cache:
+        hit = _cache.get(key)
+        if hit and time.monotonic() - hit[0] < CACHE_TTL:
+            return hit[1]
+    try:
+        client = clickhouse_connect.get_client(**CH)
+        r = client.query(sql, parameters=params)
+        rows = [dict(zip(r.column_names, row)) for row in r.result_rows]
+    except Exception:
+        log.exception("ClickHouse query failed")  # details stay in the server log
+        raise HTTPException(status_code=503, detail="Data store unavailable, try again shortly")
+    if cache:
+        if len(_cache) > 256:
+            _cache.clear()
+        _cache[key] = (time.monotonic(), rows)
+    return rows
+
+
+def valid_date(s: str) -> str:
+    try:
+        _date.fromisoformat(s)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="date must be a real date in YYYY-MM-DD format")
+    return s
+
+
+# ---------- health ----------
 @app.get("/health")
 def health():
     return {"status": "ok"}
 
 
+@app.get("/health/db")
+def health_db():
+    q("SELECT 1 AS ok", cache=False)
+    return {"status": "ok"}
+
+
+# ---------- Week 2: base metrics ----------
 @app.get("/metrics/summary")
 def summary():
     overall = q("""
@@ -61,7 +114,6 @@ def daily_ci():
 
 
 # ---------- Week 3: flow state / context-switching tax ----------
-
 @app.get("/flow/tax-by-team")
 def tax_by_team():
     return q("""
@@ -89,6 +141,7 @@ def tax_by_team():
         )
         ORDER BY team
     """)
+
 
 @app.get("/flow/daily")
 def flow_daily():
@@ -124,7 +177,11 @@ def flow_options():
 
 
 @app.get("/flow/timeline")
-def flow_timeline(date: str, developer: str):
+def flow_timeline(
+    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    developer: str = Query(..., pattern=r"^[a-z0-9_-]{1,32}$"),
+):
+    valid_date(date)
     return q("""
         SELECT
             formatDateTime(block_start, '%H:%i') AS start_time,
