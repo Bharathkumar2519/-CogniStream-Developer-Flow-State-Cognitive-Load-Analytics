@@ -150,6 +150,7 @@ docker-compose.yml
 ![Dashboard overview](docs/screenshots/dashboard-overview.png)
 ![Flow timeline](docs/screenshots/flow-timeline.png)
 ![ClickHouse proof](docs/screenshots/clickhouse-proof.png)
+![Context-Switching Tax](docs/screenshots/dashboard-tax.png)
 
 ## Troubleshooting
 
